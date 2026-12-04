@@ -1,0 +1,94 @@
+"""Controller: serves the main page and ties the model and view together.
+
+Run from the project root with:
+
+    python -m controller.run_model
+"""
+
+import json
+from pathlib import Path
+
+import numpy as np
+from flask import Flask, jsonify, render_template, request
+
+from model.data_input.data.abstract_data import AbstractData
+from model.data_input.errors import DataError
+from model.data_input.readers.read_pandas import ReadPandas
+from model.functions.abstract_function import AbstractFunction
+from model.functions.gaussian import Gaussian
+from model.functions.linear import Linear
+from model.model.model import Model
+
+VIEW_DIR = Path(__file__).resolve().parent.parent / "view"
+
+# Every function find_function tries. Add new function classes here.
+AVAILABLE_FUNCTIONS = [Linear, Gaussian]
+
+# guess_fit score a function needs to be passed on to fit_function.
+GUESS_FIT_THRESHOLD = 0.7
+
+
+def find_function(data: AbstractData, functions=AVAILABLE_FUNCTIONS,
+                  threshold=GUESS_FIT_THRESHOLD) -> list[AbstractFunction]:
+    """Return the functions whose guess_fit score is above the threshold.
+
+    The functions are not fitted yet. The list is empty if none pass.
+    """
+    candidates = []
+    for function_class in functions:
+        function = function_class()
+        if function.guess_fit(data) > threshold:
+            candidates.append(function)
+    return candidates
+
+
+def fit_function(data: AbstractData, functions: list[AbstractFunction]) -> AbstractFunction | None:
+    """Fit each function to the data and return the best fit (lowest Model.aic).
+
+    A function whose fit fails is skipped. Returns None if every fit fails
+    or the list is empty.
+    """
+    best, best_aic = None, np.inf
+    for function in functions:
+        try:
+            function.fit(data)
+        except RuntimeError:
+            continue  # the fit did not converge
+        score = Model(data, function).aic()
+        if score < best_aic:
+            best, best_aic = function, score
+    return best
+
+
+def create_app():
+    app = Flask(
+        __name__,
+        template_folder=str(VIEW_DIR / "templates"),
+        static_folder=str(VIEW_DIR / "static"),
+    )
+
+    @app.get("/")
+    def main():
+        return render_template("main.html")
+
+    @app.post("/load_data")
+    def load_data():
+        """Read an uploaded file into a data object, find and fit the best
+        function, and send back the Model's Plotly figure as JSON."""
+        upload = request.files.get("file")
+        if upload is None:
+            return jsonify(error="No file was uploaded."), 400
+        try:
+            data = ReadPandas().read_data(upload.stream)
+        except DataError as exc:
+            return jsonify(error=str(exc)), 400
+
+        best = fit_function(data, find_function(data))
+        figure = Model(data, best).display(title=upload.filename)
+        return jsonify(figure=json.loads(figure.to_json()))
+
+    return app
+
+
+if __name__ == "__main__":
+    create_app().run(debug=True)

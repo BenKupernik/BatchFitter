@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Batch Data Fitter</title>
+</head>
+<body>
+  <h1>Batch Data Fitter</h1>
+
+  <label for="data-file">Data file:</label>
+  <input type="file" id="data-file" name="data-file" accept=".csv">
+
+  <p id="error" style="color: #b42318;"></p>
+
+  <div id="plot" style="width: 100%; max-width: 900px; height: 500px;"></div>
+
+  <!-- Plotly.js version matches the Python plotly package that builds the figure. -->
+  <script src="https://cdn.plot.ly/plotly-4.1.1.min.js"></script>
+  <script>
+    // Send the selected file to the server, which reads it, fits it, and
+    // sends back a ready-made Plotly figure from Model.display.
+    document.getElementById("data-file").addEventListener("change", async (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+      const errorBox = document.getElementById("error");
+      errorBox.textContent = "";
+
+      const form = new FormData();
+      form.append("file", file);
+      const response = await fetch("/load_data", { method: "POST", body: form });
+      const result = await response.json();
+
+      if (!response.ok) {
+        errorBox.textContent = result.error;
+        Plotly.purge("plot");
+        return;
+      }
+      Plotly.newPlot("plot", result.figure.data, result.figure.layout);
+    });
+  </script>
+</body>
+</html>

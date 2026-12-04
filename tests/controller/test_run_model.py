@@ -1,0 +1,103 @@
+import io
+
+import pytest
+
+from controller.run_model import create_app, find_function, fit_function
+from model.data_input.data.pandas_data import PandasData
+from model.functions.gaussian import Gaussian
+from model.functions.linear import Linear
+from tests.model.functions.data_generators import generate_gaussian_data, generate_linear_data
+
+
+@pytest.fixture
+def client():
+    return create_app().test_client()
+
+
+def upload(client, text):
+    return client.post("/load_data", data={"file": (io.BytesIO(text.encode()), "data.csv")},
+                       content_type="multipart/form-data")
+
+
+def test_main_page_loads(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert b"Batch Data Fitter" in response.data
+
+
+def test_load_data_returns_plotly_figure(client):
+    df, _ = generate_linear_data(seed=42)
+    response = upload(client, df.to_csv(index=False))
+    assert response.status_code == 200
+    figure = response.get_json()["figure"]
+    assert set(figure) >= {"data", "layout"}
+    assert figure["layout"]["title"]["text"] == "data.csv"
+
+
+@pytest.mark.parametrize("generator, expected_name", [
+    (generate_linear_data, "Linear"),
+    (generate_gaussian_data, "Gaussian"),
+])
+def test_load_data_returns_best_fit(client, generator, expected_name):
+    df, _ = generator(seed=42)
+    response = upload(client, df.to_csv(index=False))
+    traces = response.get_json()["figure"]["data"]
+    assert [trace["name"].split(" ")[0] for trace in traces] == ["Data", expected_name]
+
+
+# find_function
+
+
+@pytest.mark.parametrize("generator, expected_class", [
+    (generate_linear_data, Linear),
+    (generate_gaussian_data, Gaussian),
+])
+def test_find_function_returns_only_the_matching_function(generator, expected_class):
+    df, _ = generator(seed=42)
+    found = find_function(PandasData(df))
+    assert [type(f) for f in found] == [expected_class]
+
+
+def test_find_function_does_not_fit():
+    df, _ = generate_linear_data(seed=42)
+    found = find_function(PandasData(df))
+    assert found[0].variables == {}
+
+
+def test_find_function_returns_empty_when_nothing_passes_threshold():
+    df, _ = generate_linear_data(seed=42)
+    assert find_function(PandasData(df), threshold=1.0) == []
+
+
+# fit_function
+
+
+class FailingFunction(Linear):
+    """A function whose fit always fails, like curve_fit not converging."""
+
+    def fit(self, data):
+        raise RuntimeError("Optimal parameters not found")
+
+
+@pytest.mark.parametrize("generator, expected_class", [
+    (generate_linear_data, Linear),
+    (generate_gaussian_data, Gaussian),
+])
+def test_fit_function_returns_best_fit(generator, expected_class):
+    df, true_params = generator(seed=42)
+    best = fit_function(PandasData(df), [Linear(), Gaussian()])
+    assert type(best) is expected_class
+    for name, value in true_params.items():
+        assert best.variables[name] == pytest.approx(value, rel=0.1, abs=0.1)
+
+
+def test_fit_function_skips_function_whose_fit_fails():
+    df, _ = generate_linear_data(seed=42)
+    best = fit_function(PandasData(df), [FailingFunction(), Linear()])
+    assert type(best) is Linear
+
+
+@pytest.mark.parametrize("functions", [[], [FailingFunction()]])
+def test_fit_function_returns_none_when_nothing_fits(functions):
+    df, _ = generate_linear_data(seed=42)
+    assert fit_function(PandasData(df), functions) is None
