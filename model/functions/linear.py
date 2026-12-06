@@ -4,8 +4,9 @@ from model.functions.abstract_function import AbstractFunction
 
 
 class Linear(AbstractFunction):
-    """y = slope * x + intercept"""
+    """A straight line."""
 
+    equation = "y = slope * x + intercept"
     parameter_names = ("slope", "intercept")
 
     @staticmethod

@@ -7,8 +7,9 @@ FWHM_PER_SIGMA = 2 * np.sqrt(2 * np.log(2))
 
 
 class Gaussian(AbstractFunction):
-    """y = amplitude * exp(-(x - center)^2 / (2 * sigma^2))"""
+    """A single peak."""
 
+    equation = "y = amplitude * exp(-(x - center)^2 / (2 * sigma^2))"
     parameter_names = ("amplitude", "center", "sigma")
 
     @staticmethod

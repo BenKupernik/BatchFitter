@@ -41,8 +41,10 @@ def test_load_data_returns_plotly_figure(client):
 def test_load_data_returns_best_fit(client, generator, expected_name):
     df, _ = generator(seed=42)
     response = upload(client, df.to_csv(index=False))
-    traces = response.get_json()["figure"]["data"]
+    result = response.get_json()
+    traces = result["figure"]["data"]
     assert [trace["name"].split(" ")[0] for trace in traces] == ["Data", expected_name]
+    assert result["report"][0] == ["Function", expected_name]
 
 
 # find_function

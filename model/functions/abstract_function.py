@@ -9,9 +9,12 @@ from model.data_input.data.abstract_data import AbstractData
 class AbstractFunction(ABC):
     """A function y = formula(x, **variables) that can be fitted to data.
 
-    Subclasses set ``parameter_names`` and implement ``formula`` and
-    ``guess_parameters``.
+    Subclasses set ``equation`` and ``parameter_names`` and implement
+    ``formula`` and ``guess_parameters``.
     """
+
+    # The formula as text, for the report.
+    equation: str = ""
 
     # Names of the function's variables, in the order formula takes them.
     parameter_names: tuple = ()

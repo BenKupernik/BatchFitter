@@ -74,7 +74,7 @@ def create_app():
     @app.post("/load_data")
     def load_data():
         """Read an uploaded file into a data object, find and fit the best
-        function, and send back the Model's Plotly figure as JSON."""
+        function, and send back the Model's Plotly figure and report rows."""
         upload = request.files.get("file")
         if upload is None:
             return jsonify(error="No file was uploaded."), 400
@@ -84,8 +84,10 @@ def create_app():
             return jsonify(error=str(exc)), 400
 
         best = fit_function(data, find_function(data))
-        figure = Model(data, best).display(title=upload.filename)
-        return jsonify(figure=json.loads(figure.to_json()))
+        model = Model(data, best)
+        figure = model.display(title=upload.filename)
+        report = [] if model.report is None else model.report.display()
+        return jsonify(figure=json.loads(figure.to_json()), report=report)
 
     return app
 

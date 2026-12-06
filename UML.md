@@ -56,6 +56,7 @@ classDiagram
     namespace Model_Functions {
         class AbstractFunction {
             <<abstract>>
+            +equation str
             +parameter_names tuple
             +variables dict~str, float~
             +formula(x, *params)* ndarray
@@ -78,9 +79,19 @@ classDiagram
         class Model {
             +data AbstractData
             +function AbstractFunction
+            +report Report
             +Model(data, function)
             +aic() float
+            +nrmse() float
             +display(title) plotly.Figure
+        }
+        class Report {
+            +name str
+            +equation str
+            +parameters dict~str, float~
+            +aic float
+            +nrmse float
+            +display() list
         }
     }
 
@@ -97,12 +108,13 @@ classDiagram
     AbstractFunction <|-- Gaussian
     AbstractFunction ..> AbstractData : fits
 
-    MainPage ..> RunModel : POST file to /load_data, gets figure
+    MainPage ..> RunModel : POST file to /load_data, gets figure and report
     RunModel ..> MainPage : renders
     RunModel ..> ReadPandas : uses
     RunModel ..> Model : creates
     Model o-- AbstractData
     Model o-- AbstractFunction
+    Model *-- Report
     RunModel ..> AbstractFunction : find_function scores, fit_function fits
     ReadPandas ..> PandasData : creates
     AbstractReader ..> AbstractData : returns
@@ -114,5 +126,5 @@ classDiagram
 Notes
 - `*` marks abstract members.
 - `AbstractData.check_data` enforces data requirements R1, R3, R4 and R5; `PandasData` checks R2 (2 columns) and calls `check_data` when it is created.
-- /load_data reads the file, calls find_function then fit_function, builds a Model from the best fit and returns Model.display() as Plotly JSON; the page only draws it.
-- Not built yet (from the original design): Model.Report.
+- /load_data reads the file, calls find_function then fit_function, builds a Model from the best fit and returns Model.display() as Plotly JSON plus the Report.display() rows; the page only shows them.
+- Model creates its Report.
