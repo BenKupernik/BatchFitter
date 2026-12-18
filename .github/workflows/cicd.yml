@@ -6,8 +6,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4          # get the repo's code
-      - uses: actions/setup-python@v5      # install Python
+      - uses: actions/checkout@v7          # get the repo's code
+      - uses: actions/setup-python@v7      # install Python
         with:
           python-version: "3.12"
           cache: pip                       # reuse downloaded packages between runs
