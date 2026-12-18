@@ -7,8 +7,19 @@
 <body>
   <h1>Batch Data Fitter</h1>
 
+  <p>
+    Please select a CSV file with 2 numeric columns representing x and y values,
+    with x in increasing order. A fit will then be attempted on your data.
+  </p>
+
   <label for="data-file">Data file:</label>
   <input type="file" id="data-file" name="data-file" accept=".csv">
+
+  <p>
+    <label for="saved-files">Or load a saved file:</label>
+    <select id="saved-files"></select>
+    <button type="button" id="load-saved">Load</button>
+  </p>
 
   <p id="error" style="color: #b42318;"></p>
 
@@ -19,19 +30,27 @@
   <!-- Plotly.js version matches the Python plotly package that builds the figure. -->
   <script src="https://cdn.plot.ly/plotly-4.1.1.min.js"></script>
   <script>
-    // Send the selected file to the server, which reads it, fits it, and
-    // sends back a ready-made Plotly figure and the rows of the fit report.
-    document.getElementById("data-file").addEventListener("change", async (event) => {
-      const file = event.target.files[0];
-      if (!file) return;
-      const errorBox = document.getElementById("error");
+    const errorBox = document.getElementById("error");
+    const reportTable = document.getElementById("report");
+    const savedFiles = document.getElementById("saved-files");
+
+    // Fill the saved-file list from the database.
+    async function refreshSavedFiles() {
+      const response = await fetch("/files");
+      const result = await response.json();
+      savedFiles.replaceChildren();
+      for (const file of result.files) {
+        savedFiles.add(new Option(file.name, file.hash));
+      }
+    }
+
+    // Send a request to the server, which fits the data and sends back a
+    // ready-made Plotly figure and the rows of the fit report, then show them.
+    async function fitAndShow(url, body) {
       errorBox.textContent = "";
-      const reportTable = document.getElementById("report");
       reportTable.replaceChildren();
 
-      const form = new FormData();
-      form.append("file", file);
-      const response = await fetch("/load_data", { method: "POST", body: form });
+      const response = await fetch(url, { method: "POST", body });
       const result = await response.json();
 
       if (!response.ok) {
@@ -45,7 +64,23 @@
         row.insertCell().textContent = label;
         row.insertCell().textContent = text;
       }
+    }
+
+    document.getElementById("data-file").addEventListener("change", async (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+      const form = new FormData();
+      form.append("file", file);
+      await fitAndShow("/load_data", form);
+      await refreshSavedFiles();  // the upload may have added a new file
     });
+
+    document.getElementById("load-saved").addEventListener("click", async () => {
+      if (!savedFiles.value) return;
+      await fitAndShow(`/load_file/${savedFiles.value}`);
+    });
+
+    refreshSavedFiles();
   </script>
 </body>
 </html>

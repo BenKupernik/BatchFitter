@@ -24,6 +24,10 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 VIEW_DIR = PROJECT_DIR / "view"
 DATABASE_PATH = PROJECT_DIR / "batchfitter.db"
 
+# CSV files saved to the database when the app starts, so every user can
+# load them as examples.
+EXAMPLES_DIR = PROJECT_DIR / "examples"
+
 # Largest upload accepted, in bytes.
 MAX_UPLOAD_MB = 5
 
@@ -68,12 +72,29 @@ def fit_function(data: AbstractData, functions: list[AbstractFunction]) -> Abstr
 
 def create_app(database_path=DATABASE_PATH):
     database = Database(database_path)
+    for path in sorted(EXAMPLES_DIR.glob("*.csv")):
+        database.save_file(path.name, ReadPandas().read_data(path))
+
     app = Flask(
         __name__,
         template_folder=str(VIEW_DIR / "templates"),
         static_folder=str(VIEW_DIR / "static"),
     )
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
+
+    def fit_and_respond(name: str, data: AbstractData):
+        """Find and fit the best function, save the file and report to the
+        database, and send back the Model's Plotly figure and report rows."""
+        best = fit_function(data, find_function(data))
+        model = Model(data, best)
+
+        file_hash = database.save_file(name, data)
+        if model.report is not None:
+            database.save_model(file_hash, model.report)
+
+        figure = model.display(title=name)
+        report = [] if model.report is None else model.report.display()
+        return jsonify(figure=json.loads(figure.to_json()), report=report)
 
     @app.errorhandler(413)
     def upload_too_large(_error):
@@ -86,9 +107,7 @@ def create_app(database_path=DATABASE_PATH):
 
     @app.post("/load_data")
     def load_data():
-        """Read an uploaded file into a data object, find and fit the best
-        function, save the file and report to the database, and send back
-        the Model's Plotly figure and report rows."""
+        """Read an uploaded file into a data object, then fit it."""
         upload = request.files.get("file")
         if upload is None:
             return jsonify(error="No file was uploaded."), 400
@@ -96,17 +115,22 @@ def create_app(database_path=DATABASE_PATH):
             data = ReadPandas().read_data(upload.stream)
         except DataError as exc:
             return jsonify(error=str(exc)), 400
+        return fit_and_respond(upload.filename, data)
 
-        best = fit_function(data, find_function(data))
-        model = Model(data, best)
+    @app.get("/files")
+    def files():
+        """The files saved in the database, for the page's file list."""
+        return jsonify(files=[{"hash": file_hash, "name": name}
+                              for file_hash, name in database.list_files()])
 
-        file_hash = database.save_file(upload.filename, data)
-        if model.report is not None:
-            database.save_model(file_hash, model.report)
-
-        figure = model.display(title=upload.filename)
-        report = [] if model.report is None else model.report.display()
-        return jsonify(figure=json.loads(figure.to_json()), report=report)
+    @app.post("/load_file/<file_hash>")
+    def load_file(file_hash):
+        """Load a saved file's data from the database, then fit it like an upload."""
+        saved = database.load_file(file_hash)
+        if saved is None:
+            return jsonify(error="That file is not in the database."), 404
+        name, data = saved
+        return fit_and_respond(name, data)
 
     return app
 

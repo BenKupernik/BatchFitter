@@ -7,7 +7,10 @@ classDiagram
     namespace View {
         class MainPage {
             <<main.html>>
+            +refreshSavedFiles()
+            +fitAndShow(url, body)
             +onFileSelected(event)
+            +onLoadSavedClicked()
         }
     }
 
@@ -17,6 +20,8 @@ classDiagram
             +create_app() Flask
             +main() GET /
             +load_data() POST /load_data
+            +files() GET /files
+            +load_file(file_hash) POST /load_file/hash
             +find_function(data, functions, threshold) list~AbstractFunction~
             +fit_function(data, functions) AbstractFunction
         }
@@ -102,6 +107,8 @@ classDiagram
             +connect() Connection
             +save_file(name, data) str
             +save_model(file_hash, report) None
+            +list_files() list~tuple~
+            +load_file(file_hash) tuple~str, PandasData~
         }
     }
 
@@ -118,11 +125,12 @@ classDiagram
     AbstractFunction <|-- Gaussian
     AbstractFunction ..> AbstractData : fits
 
-    MainPage ..> RunModel : POST file to /load_data, gets figure and report
+    MainPage ..> RunModel : POST file to /load_data or hash to /load_file, gets figure and report
     RunModel ..> MainPage : renders
     RunModel ..> ReadPandas : uses
     RunModel ..> Model : creates
-    RunModel ..> Database : saves file and report
+    RunModel ..> Database : seeds examples, saves and loads files, saves reports
+    Database ..> PandasData : loads saved files as
     Database ..> AbstractData : hashes
     Database ..> Report : saves as JSON
     Model o-- AbstractData
@@ -144,6 +152,10 @@ erDiagram
     file {
         TEXT hash PK "SHA-256 of the x and y values"
         TEXT name
+        TEXT x_label
+        TEXT y_label
+        TEXT x "JSON list of x values"
+        TEXT y "JSON list of y values"
     }
     model {
         INTEGER id PK
@@ -158,3 +170,5 @@ Notes
 - `AbstractData.check_data` enforces data requirements R1, R3, R4 and R5; `PandasData` checks R2 (2 columns) and calls `check_data` when it is created.
 - /load_data reads the file, calls find_function then fit_function, builds a Model from the best fit and returns Model.display() as Plotly JSON plus the Report.display() rows; the page only shows them.
 - Model creates its Report.
+- create_app saves every CSV in `examples/` to the database, so they show in the page's saved-file list.
+- /load_file loads a saved file's data and fits it the same way /load_data fits an upload.

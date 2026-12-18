@@ -4,7 +4,7 @@ from contextlib import closing
 
 import pytest
 
-from controller.run_model import MAX_UPLOAD_MB, create_app, find_function, fit_function
+from controller.run_model import EXAMPLES_DIR, MAX_UPLOAD_MB, create_app, find_function, fit_function
 from model.data_input.data.pandas_data import PandasData
 from model.functions.gaussian import Gaussian
 from model.functions.linear import Linear
@@ -55,7 +55,7 @@ def test_load_data_returns_best_fit(client, generator, expected_name):
 
 
 def test_load_data_saves_file_and_model_once(client, database_path):
-    df, _ = generate_linear_data(seed=42)
+    df, _ = generate_linear_data(seed=1)  # not seed 42, which is the saved example
     for _ in range(2):
         upload(client, df.to_csv(index=False))
     with closing(sqlite3.connect(database_path)) as connection:
@@ -69,6 +69,38 @@ def test_load_data_rejects_file_over_upload_limit(client):
     response = upload(client, "x" * (MAX_UPLOAD_MB * 1024 * 1024 + 1))
     assert response.status_code == 413
     assert f"{MAX_UPLOAD_MB} MB" in response.get_json()["error"]
+
+
+# Saved files
+
+
+def saved_files(client):
+    return client.get("/files").get_json()["files"]
+
+
+def test_example_files_are_saved_when_app_starts(client):
+    names = [file["name"] for file in saved_files(client)]
+    assert names == sorted(path.name for path in EXAMPLES_DIR.glob("*.csv"))
+    assert names  # there is at least one example
+
+
+def test_uploaded_file_is_added_to_saved_files(client):
+    df, _ = generate_linear_data(seed=1)
+    upload(client, df.to_csv(index=False))
+    assert saved_files(client)[-1]["name"] == "data.csv"
+
+
+def test_load_file_fits_saved_file_like_an_upload(client):
+    df, _ = generate_gaussian_data(seed=1)
+    uploaded = upload(client, df.to_csv(index=False)).get_json()
+    loaded = client.post(f"/load_file/{saved_files(client)[-1]['hash']}").get_json()
+    assert loaded == uploaded
+
+
+def test_load_file_unknown_hash_is_404(client):
+    response = client.post("/load_file/no_such_file")
+    assert response.status_code == 404
+    assert "error" in response.get_json()
 
 
 # find_function

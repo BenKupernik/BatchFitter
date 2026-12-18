@@ -33,6 +33,30 @@ def test_same_data_is_saved_as_one_file(database):
     assert rows(database, "SELECT hash, name FROM file") == [(first, "a.csv")]
 
 
+def test_save_file_stores_labels_and_values(database):
+    database.save_file("a.csv", DATA)
+    [(x_label, y_label, x, y)] = rows(database, "SELECT x_label, y_label, x, y FROM file")
+    assert (x_label, y_label) == ("x", "y")
+    assert (json.loads(x), json.loads(y)) == ([1, 2, 3], [10, 20, 30])
+
+
+def test_list_files_returns_hash_and_name_oldest_first(database):
+    first = database.save_file("a.csv", DATA)
+    second = database.save_file("b.csv", OTHER_DATA)
+    assert database.list_files() == [(first, "a.csv"), (second, "b.csv")]
+
+
+def test_load_file_returns_saved_name_and_data(database):
+    file_hash = database.save_file("a.csv", DATA)
+    name, data = database.load_file(file_hash)
+    assert name == "a.csv"
+    pd.testing.assert_frame_equal(data.data, DATA.data, check_dtype=False)
+
+
+def test_load_file_returns_none_for_unknown_hash(database):
+    assert database.load_file("no_such_file") is None
+
+
 def test_different_data_is_saved_as_different_files(database):
     assert database.save_file("a.csv", DATA) != database.save_file("a.csv", OTHER_DATA)
     assert len(rows(database, "SELECT * FROM file")) == 2
