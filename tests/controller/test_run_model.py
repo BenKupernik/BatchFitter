@@ -4,7 +4,7 @@ from contextlib import closing
 
 import pytest
 
-from controller.run_model import create_app, find_function, fit_function
+from controller.run_model import MAX_UPLOAD_MB, create_app, find_function, fit_function
 from model.data_input.data.pandas_data import PandasData
 from model.functions.gaussian import Gaussian
 from model.functions.linear import Linear
@@ -63,6 +63,12 @@ def test_load_data_saves_file_and_model_once(client, database_path):
             "SELECT file.name, json_extract(model.report, '$.name')"
             " FROM model JOIN file ON file.hash = model.file_hash").fetchall()
     assert saved == [("data.csv", "Linear")]
+
+
+def test_load_data_rejects_file_over_upload_limit(client):
+    response = upload(client, "x" * (MAX_UPLOAD_MB * 1024 * 1024 + 1))
+    assert response.status_code == 413
+    assert f"{MAX_UPLOAD_MB} MB" in response.get_json()["error"]
 
 
 # find_function

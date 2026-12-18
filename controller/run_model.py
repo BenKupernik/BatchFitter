@@ -24,6 +24,9 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 VIEW_DIR = PROJECT_DIR / "view"
 DATABASE_PATH = PROJECT_DIR / "batchfitter.db"
 
+# Largest upload accepted, in bytes.
+MAX_UPLOAD_MB = 5
+
 # Every function find_function tries. Add new function classes here.
 AVAILABLE_FUNCTIONS = [Linear, Gaussian]
 
@@ -70,6 +73,12 @@ def create_app(database_path=DATABASE_PATH):
         template_folder=str(VIEW_DIR / "templates"),
         static_folder=str(VIEW_DIR / "static"),
     )
+    app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
+
+    @app.errorhandler(413)
+    def upload_too_large(_error):
+        # Sent as JSON so the page can show it like any other error.
+        return jsonify(error=f"The file is larger than {MAX_UPLOAD_MB} MB."), 413
 
     @app.get("/")
     def main():
