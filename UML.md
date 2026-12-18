@@ -22,6 +22,7 @@ classDiagram
             +load_data() POST /load_data
             +files() GET /files
             +load_file(file_hash) POST /load_file/hash
+            +deploy() POST /deploy
             +find_function(data, functions, threshold) list~AbstractFunction~
             +fit_function(data, functions) AbstractFunction
         }
@@ -172,3 +173,4 @@ Notes
 - Model creates its Report.
 - create_app saves every CSV in `examples/` to the database, so they show in the page's saved-file list.
 - /load_file loads a saved file's data and fits it the same way /load_data fits an upload.
+- /deploy (called by GitHub Actions after the tests pass) checks the X-Deploy-Token header against the DEPLOY_TOKEN environment variable, runs git pull, then touches the WSGI_FILE so PythonAnywhere reloads the app.

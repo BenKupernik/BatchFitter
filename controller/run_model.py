@@ -5,7 +5,10 @@ Run from the project root with:
     python -m controller.run_model
 """
 
+import hmac
 import json
+import os
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +30,9 @@ DATABASE_PATH = PROJECT_DIR / "batchfitter.db"
 # CSV files saved to the database when the app starts, so every user can
 # load them as examples.
 EXAMPLES_DIR = PROJECT_DIR / "examples"
+
+# Header the GitHub Actions deploy job sends the deploy token in.
+DEPLOY_TOKEN_HEADER = "X-Deploy-Token"
 
 # Largest upload accepted, in bytes.
 MAX_UPLOAD_MB = 5
@@ -71,6 +77,11 @@ def fit_function(data: AbstractData, functions: list[AbstractFunction]) -> Abstr
 
 
 def create_app(database_path=DATABASE_PATH):
+    # Set in the WSGI file on PythonAnywhere. If either is missing (as when
+    # running locally) /deploy refuses every request.
+    deploy_token = os.environ.get("DEPLOY_TOKEN")
+    wsgi_file = os.environ.get("WSGI_FILE")
+
     database = Database(database_path)
     for path in sorted(EXAMPLES_DIR.glob("*.csv")):
         database.save_file(path.name, ReadPandas().read_data(path))
@@ -131,6 +142,29 @@ def create_app(database_path=DATABASE_PATH):
             return jsonify(error="That file is not in the database."), 404
         name, data = saved
         return fit_and_respond(name, data)
+
+    @app.post("/deploy")
+    def deploy():
+        """Pull the latest code from GitHub and reload the app.
+
+        Called by the GitHub Actions deploy job after the tests pass. The
+        request must carry the deploy token. Touching the WSGI file makes
+        PythonAnywhere reload the app, which loads the pulled code.
+        """
+        sent_token = request.headers.get(DEPLOY_TOKEN_HEADER, "")
+        # compare_digest takes the same time whether or not the tokens
+        # match, so the time taken gives no clue to the right token.
+        if not (deploy_token and wsgi_file
+                and hmac.compare_digest(sent_token.encode(), deploy_token.encode())):
+            return jsonify(error="Not allowed."), 403
+
+        pull = subprocess.run(["git", "pull"], cwd=PROJECT_DIR,
+                              capture_output=True, text=True)
+        if pull.returncode != 0:
+            return jsonify(error=pull.stderr), 500
+
+        Path(wsgi_file).touch()
+        return jsonify(output=pull.stdout)
 
     return app
 

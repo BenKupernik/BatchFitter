@@ -1,10 +1,13 @@
 import io
+import os
 import sqlite3
+import subprocess
 from contextlib import closing
 
 import pytest
 
-from controller.run_model import EXAMPLES_DIR, MAX_UPLOAD_MB, create_app, find_function, fit_function
+from controller.run_model import (DEPLOY_TOKEN_HEADER, EXAMPLES_DIR, MAX_UPLOAD_MB,
+                                  PROJECT_DIR, create_app, find_function, fit_function)
 from model.data_input.data.pandas_data import PandasData
 from model.functions.gaussian import Gaussian
 from model.functions.linear import Linear
@@ -101,6 +104,85 @@ def test_load_file_unknown_hash_is_404(client):
     response = client.post("/load_file/no_such_file")
     assert response.status_code == 404
     assert "error" in response.get_json()
+
+
+# deploy
+
+TOKEN = "test-token"
+
+
+@pytest.fixture
+def wsgi_file(tmp_path):
+    path = tmp_path / "wsgi.py"
+    path.write_text("")
+    os.utime(path, (0, 0))  # an old modified time, so a touch is easy to see
+    return path
+
+
+class FakeGit:
+    """Stands in for subprocess.run: records each command instead of running
+    it. Set returncode to 1 to make the command fail."""
+
+    def __init__(self):
+        self.calls = []
+        self.returncode = 0
+
+    def run(self, command, **kwargs):
+        self.calls.append((command, kwargs["cwd"]))
+        return subprocess.CompletedProcess(command, self.returncode,
+                                           stdout="Updated.", stderr="pull failed")
+
+
+@pytest.fixture
+def git(monkeypatch):
+    fake = FakeGit()
+    monkeypatch.setattr(subprocess, "run", fake.run)
+    return fake
+
+
+@pytest.fixture
+def deploy_client(monkeypatch, database_path, wsgi_file):
+    monkeypatch.setenv("DEPLOY_TOKEN", TOKEN)
+    monkeypatch.setenv("WSGI_FILE", str(wsgi_file))
+    return create_app(database_path).test_client()
+
+
+def deploy(client, token=None):
+    headers = {} if token is None else {DEPLOY_TOKEN_HEADER: token}
+    return client.post("/deploy", headers=headers)
+
+
+def test_deploy_with_right_token_pulls_and_reloads(deploy_client, git, wsgi_file):
+    response = deploy(deploy_client, TOKEN)
+    assert response.status_code == 200
+    assert git.calls == [(["git", "pull"], PROJECT_DIR)]
+    assert wsgi_file.stat().st_mtime > 0  # touched
+
+
+@pytest.mark.parametrize("token", [None, "", "wrong-token"])
+def test_deploy_with_missing_or_wrong_token_is_refused(deploy_client, git, wsgi_file, token):
+    response = deploy(deploy_client, token)
+    assert response.status_code == 403
+    assert git.calls == []
+    assert wsgi_file.stat().st_mtime == 0  # not touched
+
+
+@pytest.mark.parametrize("unset", ["DEPLOY_TOKEN", "WSGI_FILE"])
+def test_deploy_refused_when_not_set_up(monkeypatch, database_path, wsgi_file, git, unset):
+    monkeypatch.setenv("DEPLOY_TOKEN", TOKEN)
+    monkeypatch.setenv("WSGI_FILE", str(wsgi_file))
+    monkeypatch.delenv(unset)
+    response = deploy(create_app(database_path).test_client(), TOKEN)
+    assert response.status_code == 403
+    assert git.calls == []
+
+
+def test_deploy_does_not_reload_when_pull_fails(deploy_client, git, wsgi_file):
+    git.returncode = 1
+    response = deploy(deploy_client, TOKEN)
+    assert response.status_code == 500
+    assert response.get_json()["error"] == "pull failed"
+    assert wsgi_file.stat().st_mtime == 0
 
 
 # find_function
