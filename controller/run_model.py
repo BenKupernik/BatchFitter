@@ -14,12 +14,15 @@ from flask import Flask, jsonify, render_template, request
 from model.data_input.data.abstract_data import AbstractData
 from model.data_input.errors import DataError
 from model.data_input.readers.read_pandas import ReadPandas
+from model.database.database import Database
 from model.functions.abstract_function import AbstractFunction
 from model.functions.gaussian import Gaussian
 from model.functions.linear import Linear
 from model.model.model import Model
 
-VIEW_DIR = Path(__file__).resolve().parent.parent / "view"
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+VIEW_DIR = PROJECT_DIR / "view"
+DATABASE_PATH = PROJECT_DIR / "batchfitter.db"
 
 # Every function find_function tries. Add new function classes here.
 AVAILABLE_FUNCTIONS = [Linear, Gaussian]
@@ -60,7 +63,8 @@ def fit_function(data: AbstractData, functions: list[AbstractFunction]) -> Abstr
     return best
 
 
-def create_app():
+def create_app(database_path=DATABASE_PATH):
+    database = Database(database_path)
     app = Flask(
         __name__,
         template_folder=str(VIEW_DIR / "templates"),
@@ -74,7 +78,8 @@ def create_app():
     @app.post("/load_data")
     def load_data():
         """Read an uploaded file into a data object, find and fit the best
-        function, and send back the Model's Plotly figure and report rows."""
+        function, save the file and report to the database, and send back
+        the Model's Plotly figure and report rows."""
         upload = request.files.get("file")
         if upload is None:
             return jsonify(error="No file was uploaded."), 400
@@ -85,6 +90,11 @@ def create_app():
 
         best = fit_function(data, find_function(data))
         model = Model(data, best)
+
+        file_hash = database.save_file(upload.filename, data)
+        if model.report is not None:
+            database.save_model(file_hash, model.report)
+
         figure = model.display(title=upload.filename)
         report = [] if model.report is None else model.report.display()
         return jsonify(figure=json.loads(figure.to_json()), report=report)

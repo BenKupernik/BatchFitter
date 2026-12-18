@@ -1,4 +1,6 @@
 import io
+import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -10,8 +12,13 @@ from tests.model.functions.data_generators import generate_gaussian_data, genera
 
 
 @pytest.fixture
-def client():
-    return create_app().test_client()
+def database_path(tmp_path):
+    return tmp_path / "test.db"
+
+
+@pytest.fixture
+def client(database_path):
+    return create_app(database_path).test_client()
 
 
 def upload(client, text):
@@ -45,6 +52,17 @@ def test_load_data_returns_best_fit(client, generator, expected_name):
     traces = result["figure"]["data"]
     assert [trace["name"].split(" ")[0] for trace in traces] == ["Data", expected_name]
     assert result["report"][0] == ["Function", expected_name]
+
+
+def test_load_data_saves_file_and_model_once(client, database_path):
+    df, _ = generate_linear_data(seed=42)
+    for _ in range(2):
+        upload(client, df.to_csv(index=False))
+    with closing(sqlite3.connect(database_path)) as connection:
+        saved = connection.execute(
+            "SELECT file.name, json_extract(model.report, '$.name')"
+            " FROM model JOIN file ON file.hash = model.file_hash").fetchall()
+    assert saved == [("data.csv", "Linear")]
 
 
 # find_function

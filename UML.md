@@ -95,6 +95,16 @@ classDiagram
         }
     }
 
+    namespace Model_Database {
+        class Database {
+            +path
+            +Database(path)
+            +connect() Connection
+            +save_file(name, data) str
+            +save_model(file_hash, report) None
+        }
+    }
+
     namespace Model_DataInput {
         class DataError {
             <<exception>>
@@ -112,6 +122,9 @@ classDiagram
     RunModel ..> MainPage : renders
     RunModel ..> ReadPandas : uses
     RunModel ..> Model : creates
+    RunModel ..> Database : saves file and report
+    Database ..> AbstractData : hashes
+    Database ..> Report : saves as JSON
     Model o-- AbstractData
     Model o-- AbstractFunction
     Model *-- Report
@@ -123,7 +136,24 @@ classDiagram
     ReadPandas ..> DataError : raises
 ```
 
+## Database tables
+
+```mermaid
+erDiagram
+    file ||--o{ model : has
+    file {
+        TEXT hash PK "SHA-256 of the x and y values"
+        TEXT name
+    }
+    model {
+        INTEGER id PK
+        TEXT file_hash FK
+        TEXT report "JSON copy of Report"
+    }
+```
+
 Notes
+- A model with the same file, function and parameters as a saved one is not saved again.
 - `*` marks abstract members.
 - `AbstractData.check_data` enforces data requirements R1, R3, R4 and R5; `PandasData` checks R2 (2 columns) and calls `check_data` when it is created.
 - /load_data reads the file, calls find_function then fit_function, builds a Model from the best fit and returns Model.display() as Plotly JSON plus the Report.display() rows; the page only shows them.
